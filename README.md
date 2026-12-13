@@ -1,21 +1,49 @@
-# NordChat 2.0.1
+# NordChat
 
-NordChat provides chat, private messages, ignore lists, death messages, moderation, and tab-list presentation for Paper and Folia.
+Add private messages, ignore lists, chat filters and automatic mutes to Paper and Folia.
 
-Configuration is split by responsibility inside `plugins/NordChat`: `config.yml`, `deaths.yml`, `filter.yml`, `banwords.yml`, and `tab.yml`. Player preferences are stored in `players.db`; moderation state is stored in `punishments.db`.
+## Install
 
-NordChat 2.0.1 reads only its current files and SQLite schema.
+1. Download [NordChat-2.0.1.jar](https://github.com/NetGraniz/NordChat/releases/download/v2.0.1/NordChat-2.0.1.jar).
+2. Stop your Paper or Folia server. Put the JAR in its `plugins` folder. Remove any older NordChat JAR.
+3. Start it to create the settings files.
 
-Administration:
+Built with Java 25 and the Paper 26.2 API.
 
-- `/nordchat reload`
-- `/nordchat moderation health`
-- `/nordchat moderation reload`
-- `/nordchat moderation status <player>`
-- `/nordchat moderation unmute <player>`
-- `/nordchat moderation reset <player>`
+## Settings to check first
 
-Build with JDK 25 and Maven 3.9+ using `build.ps1`.
+Open `plugins/NordChat` and run `/nordchat reload` after editing.
+
+- **Chat language** — In `filter.yml`, set `language.enforce-latin-script` to `false` to allow Cyrillic and other scripts.
+- **Automatic mutes** — By default, a third identical message in 30 seconds triggers a mute. Repeated violations increase the mute from 30 seconds to 5 minutes, 1 hour and then 1 day. Edit `punishments.mute-durations-seconds` in `filter.yml` and blocked words in `banwords.yml`.
+- **Ignore lists** — In `config.yml`, `temporary-ignore-days` defaults to 7. Setting it to 0 keeps ignores until manually removed.
+- **Messages** — Edit `deaths.yml` for death messages and `tab.yml` for the player list.
+
+## Player commands and permissions
+
+Everyone has these by default.
+
+| Command | What it does | Permission |
+| --- | --- | --- |
+| `/msg <player> <message>` | Send a private message. Also works with `/w`, `/pm` or `/whisper`. | `nordchat.msg` |
+| `/reply <message>` | Reply to the last person who messaged you. Shortcut: `/r`. | `nordchat.reply` |
+| `/last <message>` | Message the last person you wrote to. | `nordchat.last` |
+| `/ignore <player>` | Toggle a temporary ignore. | `nordchat.ignore` |
+| `/ignorehard <player>` | Ignore someone until you undo it. | `nordchat.ignorehard` |
+| `/ignorelist` | Show both lists. | `nordchat.ignorelist` |
+| `/ignoredeathmsgs <player>` | Toggle one player's death messages. | `nordchat.ignoredeathmsgs` |
+| `/togglechat` | Hide or show global chat. | `nordchat.togglechat` |
+| `/toggleprivatemsgs` | Turn incoming private messages on or off. | `nordchat.toggleprivatemsgs` |
+| `/toggledeathmsgs` | Toggle death messages until disconnecting. | `nordchat.toggledeathmsgs` |
+| `/toggledeathmsgshard` | Keep the setting across logins. | `nordchat.toggledeathmsgshard` |
+| `/kill` | Kill your own character. | `nordchat.kill` |
+
+## Staff permissions
+
+Operators have both by default.
+
+- `nordchat.admin` allows `/nordchat reload` and `/nordchat moderation`. Use `health` or `reload` after `moderation`, or specify a player with `status Alex`, `unmute Alex` or `reset Alex`.
+- `nordchat.moderation.bypass` skips language, spam, blocked word and mute checks. Use a regular account to check your filters.
 
 ## License
 
