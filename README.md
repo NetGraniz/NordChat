@@ -8,7 +8,7 @@ Add private messages, ignore lists, chat filters and automatic mutes to Paper an
 2. Stop your Paper or Folia server. Put the JAR in its `plugins` folder. Remove any older NordChat JAR.
 3. Start it to create the settings files.
 
-Built with Java 25 and the Paper 26.2 API.
+Supports Minecraft 26.3. Built with Java 25.
 
 ## Settings to check first
 
