@@ -185,30 +185,39 @@ public final class ModerationFeature implements Listener {
             OfflinePlayer cached=Bukkit.getOfflinePlayerIfCached(text);return cached==null?null:cached.getUniqueId();
         }
     }
+    public static boolean canUse(CommandSender sender, String action){
+        if(sender.hasPermission("nordchat.admin"))return true;
+        return switch(action){
+            case "unmute" -> sender.hasPermission("nordchat.unmute");
+            case "reset" -> sender.hasPermission("nordchat.reset");
+            default -> false;
+        };
+    }
     public boolean command(CommandSender sender, String[] args){
         if(sender instanceof Player player && !Bukkit.isOwnedByCurrentRegion(player)){plugin.getLogger().warning("Rejected off-region moderation command callback.");return true;}
-        if(!sender.hasPermission("nordchat.admin")){
+        String action=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
+        if(!canUse(sender,action)){
             sender.sendMessage(Component.text("You do not have permission.",NamedTextColor.RED));return true;
         }
-        if(args.length==1&&args[0].equalsIgnoreCase("health")){
+        if(args.length==1&&action.equals("health")){
             sender.sendMessage(Component.text("NordChat moderation: "+(engine!=null&&punishmentStore.available()?"ready":"blocked")
                     +", chat pending="+chatBridge.size()+", writes pending="+(punishmentStore==null?-1:punishmentStore.pendingCount())
                     +", problem="+(punishmentStore==null?"initialization failure":punishmentStore.problem())));return true;
         }
-        if(args.length==1&&args[0].equalsIgnoreCase("reload")){
+        if(args.length==1&&action.equals("reload")){
             requestReload(sender);return true;
         }
-        if(args.length==2&&Set.of("status","unmute","reset").contains(args[0].toLowerCase(Locale.ROOT))){
+        if(args.length==2&&Set.of("status","unmute","reset").contains(action)){
             if(punishmentStore==null){sender.sendMessage(Component.text("Moderation storage unavailable; repair offline/restart."));return true;}
             UUID id=knownTarget(args[1]);
             if(id==null){sender.sendMessage(Component.text("Player has not joined this server before.",NamedTextColor.RED));return true;}
-            if(args[0].equalsIgnoreCase("status")){
+            if(action.equals("status")){
                 var state=punishmentStore.get(id);long remaining=state.muteUntil()>System.currentTimeMillis()?state.muteUntil()-System.currentTimeMillis():0;
                 sender.sendMessage(Component.text(args[1]+": level "+state.level()+", mute remaining "+(remaining==0?"none":FilterEngine.formatDuration(remaining))
                         +". Pending writes="+punishmentStore.pendingCount()));return true;
             }
             if(!punishmentStore.available()){sender.sendMessage(Component.text("Storage unhealthy; change rejected."));return true;}
-            boolean accepted=args[0].equalsIgnoreCase("reset")?punishmentStore.reset(id)
+            boolean accepted=action.equals("reset")?punishmentStore.reset(id)
                     :punishmentStore.put(id,punishmentStore.desired(id).withoutMute());
             sender.sendMessage(Component.text(accepted?"Change queued; existing mute remains until persisted. Verify with status."
                     :"Persistence capacity exceeded; change rejected.",accepted?NamedTextColor.YELLOW:NamedTextColor.RED));return true;

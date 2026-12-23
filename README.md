@@ -4,7 +4,7 @@ Add private messages, ignore lists, chat filters and automatic mutes to Paper an
 
 ## Install
 
-1. Download [NordChat-2.0.1.jar](https://github.com/NetGraniz/NordChat/releases/download/v2.0.1/NordChat-2.0.1.jar).
+1. Download [NordChat-2.0.2.jar](https://github.com/NetGraniz/NordChat/releases/download/v2.0.2/NordChat-2.0.2.jar).
 2. Stop your Paper or Folia server. Put the JAR in its `plugins` folder. Remove any older NordChat JAR.
 3. Start it to create the settings files.
 
@@ -42,9 +42,11 @@ Everyone has these by default.
 
 Operators have both by default.
 
-- `nordchat.admin` allows `/nordchat reload` and `/nordchat moderation`. Use `health` or `reload` after `moderation`, or specify a player with `status Alex`, `unmute Alex` or `reset Alex`.
+- `nordchat.admin` allows `/nordchat reload` and all moderation actions, including `health`, `reload`, and `status`.
+- `nordchat.unmute` allows `/nordchat moderation unmute <player>` to lift an active mute and preserve the violation count.
+- `nordchat.reset` allows `/nordchat moderation reset <player>` to lift an active mute and clear the violation count.
 - `nordchat.moderation.bypass` skips language, spam, blocked word and mute checks. Use a regular account to check your filters.
 
 ## License
 
-Current development on `main` is licensed under [GNU GPL v3.0 only](LICENSE). The latest published release remains available under the MIT License stated on its release page.
+Version 2.0.2 and current development on `main` are licensed under [GNU GPL v3.0 only](LICENSE). Version 2.0.1 remains available under the MIT License stated on its release page.

@@ -60,9 +60,8 @@ commands:
     usage: /kill
     permission: nordchat.kill
   nordchat:
-    description: NordChat administration.
+    description: NordChat administration and moderation.
     usage: /nordchat <reload|moderation>
-    permission: nordchat.admin
 
 permissions:
   nordchat.msg:
@@ -91,6 +90,12 @@ permissions:
     default: true
   nordchat.admin:
     default: op
+  nordchat.unmute:
+    description: Remove a chat mute without clearing violation history.
+    default: false
+  nordchat.reset:
+    description: Remove a chat mute and clear violation history.
+    default: false
   nordchat.moderation.bypass:
     description: Bypass language, spam, word and mute checks.
     default: op

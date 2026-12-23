@@ -204,12 +204,11 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
-        String permission = name.equals("nordchat") ? "nordchat.admin" : "nordchat." + name;
-        if (!sender.hasPermission(permission)) {
+        if (!name.equals("nordchat") && !sender.hasPermission("nordchat." + name)) {
             sender.sendMessage(error("You do not have permission to use this command."));
             return true;
         }
-        if (!dataStore.canChange() && !name.equals("nordchat")) {
+        if (!name.equals("nordchat") && !dataStore.canChange()) {
             sender.sendMessage(error("Chat preference storage is unavailable; please try again later."));
             return true;
         }
@@ -226,7 +225,7 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             case "toggledeathmsgs" -> handleToggleSessionDeathMessages(sender);
             case "toggledeathmsgshard" -> handleTogglePersistentDeathMessages(sender);
             case "kill" -> handleKill(sender, args);
-            case "nordchat" -> handleAdmin(sender, args);
+            case "nordchat" -> handleNordChat(sender, args);
             default -> false;
         };
     }
@@ -528,7 +527,15 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         return true;
     }
 
-    private boolean handleAdmin(CommandSender sender, String[] args) {
+    private boolean handleNordChat(CommandSender sender, String[] args) {
+        if (args.length >= 2 && args[0].equalsIgnoreCase("moderation")) {
+            String[] moderationArgs = java.util.Arrays.copyOfRange(args, 1, args.length);
+            return moderation.command(sender, moderationArgs);
+        }
+        if (!sender.hasPermission("nordchat.admin")) {
+            sender.sendMessage(error("You do not have permission to use this command."));
+            return true;
+        }
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             getServer().getGlobalRegionScheduler().execute(this,() -> {
                 reloadPluginConfiguration();
@@ -537,9 +544,6 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
                 if(tab!=null)tab.requestReload(sender);
                 feedback(sender,success("NordChat configuration reloaded."));
             });
-        } else if (args.length >= 2 && args[0].equalsIgnoreCase("moderation")) {
-            String[] moderationArgs = java.util.Arrays.copyOfRange(args, 1, args.length);
-            return moderation.command(sender, moderationArgs);
         } else {
             sender.sendMessage(error("Usage: /nordchat <reload|moderation>"));
         }
@@ -593,13 +597,24 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                                  @NotNull String alias, @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
-        if (!sender.hasPermission(name.equals("nordchat") ? "nordchat.admin" : "nordchat." + name)) return List.of();
-        if (name.equals("nordchat") && args.length == 1) {
-            return prefixMatches(args[0], List.of("reload", "moderation"));
+        if (name.equals("nordchat")) {
+            if (args.length == 1) {
+                if (sender.hasPermission("nordchat.admin")) {
+                    return prefixMatches(args[0], List.of("reload", "moderation"));
+                }
+                boolean moderator = ModerationFeature.canUse(sender, "unmute") || ModerationFeature.canUse(sender, "reset");
+                List<String> options = moderator ? List.of("moderation") : List.of();
+                return prefixMatches(args[0], options);
+            }
+            if (args.length == 2 && args[0].equalsIgnoreCase("moderation")) {
+                List<String> options = List.of("health", "reload", "status", "unmute", "reset").stream()
+                        .filter(action -> ModerationFeature.canUse(sender, action))
+                        .toList();
+                return prefixMatches(args[1], options);
+            }
+            return List.of();
         }
-        if (name.equals("nordchat") && args.length == 2 && args[0].equalsIgnoreCase("moderation")) {
-            return prefixMatches(args[1], List.of("health", "reload", "status", "unmute", "reset"));
-        }
+        if (!sender.hasPermission("nordchat." + name)) return List.of();
         if (PLAYER_TARGET_COMMANDS.contains(name) && args.length == 1) {
             List<String> names = new ArrayList<>();
             for (Player player : Bukkit.getOnlinePlayers()) {

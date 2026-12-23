@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.2
+
+- Added independent `nordchat.unmute` and `nordchat.reset` permissions for moderation. Administrators retain access to all actions.
+
 ## 2.0.1
 
 - Removed unused internal methods and imports without changing chat, moderation, persistence, or tab behavior.
