@@ -40,6 +40,7 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     private static final Set<String> PLAYER_TARGET_COMMANDS = Set.of(
             "msg", "ignore", "ignorehard", "ignoredeathmsgs"
     );
+    private static final Set<String> MODERATION_TARGET_COMMANDS = Set.of("unmute", "reset", "status");
 
     private PlayerDataStore dataStore;
     private DeathMessagesFeature deaths;
@@ -94,7 +95,7 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         for (String name : List.of(
                 "msg", "reply", "last", "ignore", "ignorehard", "ignorelist",
                 "ignoredeathmsgs", "togglechat", "toggleprivatemsgs",
-                "toggledeathmsgs", "toggledeathmsgshard", "kill", "nordchat"
+                "toggledeathmsgs", "toggledeathmsgshard", "kill", "nordchat", "unmute", "reset", "status"
         )) {
             PluginCommand command = getCommand(name);
             if (command == null) {
@@ -204,6 +205,10 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
+        if (MODERATION_TARGET_COMMANDS.contains(name)) {
+            if (args.length != 1) return false;
+            return moderation.command(sender, new String[]{name, args[0]});
+        }
         if (!name.equals("nordchat") && !sender.hasPermission("nordchat." + name)) {
             sender.sendMessage(error("You do not have permission to use this command."));
             return true;
@@ -602,7 +607,7 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
                 if (sender.hasPermission("nordchat.admin")) {
                     return prefixMatches(args[0], List.of("reload", "moderation"));
                 }
-                boolean moderator = ModerationFeature.canUse(sender, "unmute") || ModerationFeature.canUse(sender, "reset");
+                boolean moderator = MODERATION_TARGET_COMMANDS.stream().anyMatch(action -> ModerationFeature.canUse(sender, action));
                 List<String> options = moderator ? List.of("moderation") : List.of();
                 return prefixMatches(args[0], options);
             }
@@ -614,11 +619,14 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             }
             return List.of();
         }
-        if (!sender.hasPermission("nordchat." + name)) return List.of();
-        if (PLAYER_TARGET_COMMANDS.contains(name) && args.length == 1) {
+        boolean moderationCommand = MODERATION_TARGET_COMMANDS.contains(name);
+        if (moderationCommand ? !ModerationFeature.canUse(sender, name) : !sender.hasPermission("nordchat." + name)) {
+            return List.of();
+        }
+        if ((moderationCommand || PLAYER_TARGET_COMMANDS.contains(name)) && args.length == 1) {
             List<String> names = new ArrayList<>();
             for (Player player : Bukkit.getOnlinePlayers()) {
-                if (!player.equals(sender) && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
+                if ((moderationCommand || !player.equals(sender)) && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
                     names.add(player.getName());
                 }
             }

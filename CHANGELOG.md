@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.3
+
+- Added standalone `/unmute`, `/reset`, and `/status` commands with separate moderation permissions while retaining their existing nested forms.
+
 ## 2.0.2
 
 - Added independent `nordchat.unmute` and `nordchat.reset` permissions for moderation. Administrators retain access to all actions.

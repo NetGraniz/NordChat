@@ -190,6 +190,7 @@ public final class ModerationFeature implements Listener {
         return switch(action){
             case "unmute" -> sender.hasPermission("nordchat.unmute");
             case "reset" -> sender.hasPermission("nordchat.reset");
+            case "status" -> sender.hasPermission("nordchat.status");
             default -> false;
         };
     }

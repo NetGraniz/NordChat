@@ -62,6 +62,18 @@ commands:
   nordchat:
     description: NordChat administration and moderation.
     usage: /nordchat <reload|moderation>
+  unmute:
+    description: Remove a chat mute.
+    usage: /unmute <player>
+    permission: nordchat.unmute;nordchat.admin
+  reset:
+    description: Remove a chat mute and clear the violation count.
+    usage: /reset <player>
+    permission: nordchat.reset;nordchat.admin
+  status:
+    description: Show a player's chat mute and violation count.
+    usage: /status <player>
+    permission: nordchat.status;nordchat.admin
 
 permissions:
   nordchat.msg:
@@ -95,6 +107,9 @@ permissions:
     default: false
   nordchat.reset:
     description: Remove a chat mute and clear violation history.
+    default: false
+  nordchat.status:
+    description: View a player's chat mute and violation count.
     default: false
   nordchat.moderation.bypass:
     description: Bypass language, spam, word and mute checks.
