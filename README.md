@@ -4,7 +4,7 @@ Add private messages, ignore lists, chat filters and automatic mutes to Paper an
 
 ## Install
 
-1. Download [NordChat-2.0.4.jar](https://github.com/NetGraniz/NordChat/releases/download/v2.0.4/NordChat-2.0.4.jar).
+1. Download [NordChat-2.0.5.jar](https://github.com/NetGraniz/NordChat/releases/download/v2.0.5/NordChat-2.0.5.jar).
 2. Stop your Paper or Folia server. Put the JAR in its `plugins` folder. Remove any older NordChat JAR.
 3. Start it to create the settings files.
 

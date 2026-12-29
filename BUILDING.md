@@ -11,7 +11,7 @@ Run:
 .\build.ps1 -MavenCommand "C:\path\to\mvn.cmd"
 ```
 
-The script runs `mvn clean verify` and checks the exact release JAR. The production artifact is `target/NordChat-2.0.4.jar`.
+The script runs `mvn clean verify` and checks the exact release JAR. The production artifact is `target/NordChat-2.0.5.jar`.
 
 ## GitHub Actions
 
