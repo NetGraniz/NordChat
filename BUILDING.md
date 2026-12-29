@@ -12,3 +12,9 @@ Run:
 ```
 
 The script runs `mvn clean verify` and checks the exact release JAR. The production artifact is `target/NordChat-2.0.4.jar`.
+
+## GitHub Actions
+
+Pushes to `main` and manual runs build and verify the project. Download the binaries and `SHA256SUMS.txt` from the Actions run for seven days.
+
+To publish, push a new tag `vX.Y.Z` matching the root `pom.xml` version. Only a tag push creates a GitHub Release, after the build and checksum verification succeed. Existing releases are never overwritten.
