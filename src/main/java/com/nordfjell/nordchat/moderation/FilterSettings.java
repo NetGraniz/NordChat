@@ -10,31 +10,8 @@ record FilterSettings(boolean enforceLatin,String languageMessage,boolean spamEn
         Map<?,?> root=SafeYaml.read(config,false);
         Map<?,?> language=SafeYaml.section(root,"language"),spam=SafeYaml.section(root,"spam"),punishments=SafeYaml.section(root,"punishments");
         Map<?,?> commands=SafeYaml.section(root,"private-message-commands");
-        Map<?,?> words=SafeYaml.read(banwords,false);
-        for(Object key:words.keySet())if(!"words".equals(key))throw new IOException("Unknown banword field");
-        if(!words.containsKey("words"))throw new IOException("Banwords list required");
-        Set<String> normalized=new HashSet<>();int total=0;
-        Object values=words.getOrDefault("words",null);
-        if(values!=null){
-            if(!(values instanceof List<?> list)||list.size()>5000)throw new IOException("Banword count/type limit");
-            for(Object value:list){
-                if(!(value instanceof String word)||word.length()>256)throw new IOException("Invalid banword");
-                String canonical=FilterEngine.normalize(word);total+=canonical.length();
-                if(total>100000)throw new IOException("Banword character limit");
-                if(!canonical.isBlank())normalized.add(canonical);
-            }
-        }else if(words.containsKey("words"))throw new IOException("Null banwords");
-        List<Long> durations=new ArrayList<>();
-        if(punishments.containsKey("mute-durations-seconds")){
-            Object value=punishments.get("mute-durations-seconds");
-            if(!(value instanceof List<?> list)||list.isEmpty()||list.size()>100)throw new IOException("Invalid mute durations");
-            for(Object duration:list){
-                if(!(duration instanceof Integer||duration instanceof Long))throw new IOException("Invalid mute duration");
-                long seconds=((Number)duration).longValue();
-                if(seconds<1||seconds>31_536_000L)throw new IOException("Mute duration limit");
-                durations.add(seconds*1000L);
-            }
-        }else durations.addAll(List.of(30_000L,300_000L,3_600_000L,86_400_000L));
+        Set<String> normalized = readWords(banwords);
+        List<Long> durations = readDurations(punishments);
         Set<String> targets=aliases(commands,"target-then-message",Set.of("msg","whisper","pm","w","tell"));
         Set<String> bodies=aliases(commands,"message-only",Set.of("reply","r","last"));
         if(targets.stream().anyMatch(bodies::contains))throw new IOException("Ambiguous command alias");
@@ -47,6 +24,38 @@ record FilterSettings(boolean enforceLatin,String languageMessage,boolean spamEn
                 SafeYaml.text(punishments,"violation-message","{reason} You have been muted for {time}."),
                 targets,bodies,new WordMatcher(normalized));
     }
+    private static Set<String> readWords(Path banwords) throws IOException {
+        Map<?,?> words=SafeYaml.read(banwords,false);
+        if (words.keySet().stream().anyMatch(key -> !"words".equals(key))) throw new IOException("Unknown banword field");
+        if(!words.containsKey("words"))throw new IOException("Banwords list required");
+        Set<String> normalized=new HashSet<>();int total=0;
+        Object values=words.getOrDefault("words",null);
+        if (values == null) throw new IOException("Null banwords");
+        if(!(values instanceof List<?> list)||list.size()>5000)throw new IOException("Banword count/type limit");
+        for(Object value:list){
+            if(!(value instanceof String word)||word.length()>256)throw new IOException("Invalid banword");
+            String canonical=FilterEngine.normalize(word);total+=canonical.length();
+            if(total>100000)throw new IOException("Banword character limit");
+            if(!canonical.isBlank())normalized.add(canonical);
+        }
+        return normalized;
+    }
+
+    private static List<Long> readDurations(Map<?, ?> punishments) throws IOException {
+        if (!punishments.containsKey("mute-durations-seconds"))
+            return List.of(30_000L, 300_000L, 3_600_000L, 86_400_000L);
+        List<Long> durations = new ArrayList<>();
+        Object value=punishments.get("mute-durations-seconds");
+        if(!(value instanceof List<?> list)||list.isEmpty()||list.size()>100)throw new IOException("Invalid mute durations");
+        for(Object duration:list){
+            if(!(duration instanceof Integer||duration instanceof Long))throw new IOException("Invalid mute duration");
+            long seconds=((Number)duration).longValue();
+            if(seconds<1||seconds>31_536_000L)throw new IOException("Mute duration limit");
+            durations.add(seconds*1000L);
+        }
+        return durations;
+    }
+
     private static Set<String> aliases(Map<?,?> config,String key,Set<String> mandatory)throws IOException{
         Set<String> result=new HashSet<>(mandatory);
         if(config.containsKey(key)){

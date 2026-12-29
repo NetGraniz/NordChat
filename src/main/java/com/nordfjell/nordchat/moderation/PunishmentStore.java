@@ -14,7 +14,7 @@ final class PunishmentStore {
     record PlayerState(int level, long muteUntil, long lastViolation) {
         PlayerState { if (level < 0 || muteUntil < 0 || lastViolation < 0) throw new IllegalArgumentException("Invalid punishment"); }
         PlayerState withoutMute() { return new PlayerState(level, 0, lastViolation); }
-        PlayerState withViolation(int nextLevel, long until, long now) { return new PlayerState(nextLevel, until, now); }
+
         static PlayerState stricter(PlayerState a, PlayerState b) {
             return new PlayerState(Math.max(a.level, b.level), Math.max(a.muteUntil, b.muteUntil), Math.max(a.lastViolation, b.lastViolation));
         }
@@ -63,42 +63,104 @@ final class PunishmentStore {
         if(change.state!=null)heldRestrictions.merge(id,change.state,PlayerState::stricter);
         pending.put(id,change);return true;
     }}
-    int pruneExpired(long now,long resetMillis) {
-        int changed=0;
-        for(var entry:committed.entrySet()){
-            PlayerState state=entry.getValue();
-            if(state.equals(EMPTY)){
-                if(reset(entry.getKey()))changed++;
-            }else if(state.muteUntil>0&&state.muteUntil<=now){
-                boolean accepted=state.lastViolation<=now-resetMillis?reset(entry.getKey()):put(entry.getKey(),state.withoutMute());
-                if(accepted)changed++;
-            }else if(state.muteUntil==0&&state.lastViolation>0&&state.lastViolation<=now-resetMillis&&reset(entry.getKey()))changed++;
+    int pruneExpired(long now, long resetMillis) {
+        int changed = 0;
+        for (var entry : committed.entrySet()) {
+            UUID id = entry.getKey();
+            PlayerState state = entry.getValue();
+            Change cleanup = expiration(state, now, now - resetMillis);
+            if (cleanup == null) continue;
+            synchronized (pendingLock) {
+                // Never replace a newer moderation decision with an old snapshot.
+                if (pending.containsKey(id) || committed.get(id) != state) continue;
+                if (offer(id, cleanup)) changed++;
+            }
         }
         return changed;
+    }
+
+    private static Change expiration(PlayerState state, long now, long cutoff) {
+        if (state.equals(EMPTY)) return new Change(null);
+        if (state.muteUntil > now) return null;
+        if (state.muteUntil > 0)
+            return new Change(state.lastViolation <= cutoff ? null : state.withoutMute());
+        return state.lastViolation > 0 && state.lastViolation <= cutoff ? new Change(null) : null;
     }
     int pendingCount(){synchronized(pendingLock){return pending.size();}}
     boolean known(UUID id){synchronized(pendingLock){return committed.containsKey(id)||pending.containsKey(id);}}
     String problem(){return problem;}
     boolean available(){synchronized(pendingLock){return !closed&&problem.isEmpty();}}
-    boolean flush(long now,boolean force){synchronized(writerLock){
-        Map<UUID,Change> batch;
-        synchronized(pendingLock){if(pending.isEmpty()||(!force&&retryAt!=0&&now-retryAt<0))return false;batch=new LinkedHashMap<>(pending);}
-        try(Connection c=open()){
-            c.setAutoCommit(false);
-            try(PreparedStatement upsert=c.prepareStatement("INSERT INTO punishments(player_uuid,level,mute_until,last_violation) VALUES (?,?,?,?) ON CONFLICT(player_uuid) DO UPDATE SET level=excluded.level,mute_until=excluded.mute_until,last_violation=excluded.last_violation");
-                PreparedStatement delete=c.prepareStatement("DELETE FROM punishments WHERE player_uuid=?")){
-                for(var entry:batch.entrySet()){
-                    if(entry.getValue().state==null){delete.setString(1,entry.getKey().toString());delete.addBatch();}
-                    else{PlayerState state=entry.getValue().state;upsert.setString(1,entry.getKey().toString());upsert.setInt(2,state.level);upsert.setLong(3,state.muteUntil);upsert.setLong(4,state.lastViolation);upsert.addBatch();}
+    boolean flush(long now, boolean force) {
+        synchronized (writerLock) {
+            Map<UUID, Change> batch = capture(now, force);
+            if (batch.isEmpty()) return false;
+            try (Connection connection = open()) {
+                writeBatch(connection, batch);
+                acknowledge(batch);
+                return true;
+            } catch (SQLException | IOException | RuntimeException e) {
+                synchronized (pendingLock) {
+                    retryAt = now + 5_000_000_000L;
+                    if (!overflow) problem = "save failed (" + e.getClass().getSimpleName() + "); retry pending";
                 }
-                upsert.executeBatch();delete.executeBatch();c.commit();
-            }catch(SQLException e){c.rollback();throw e;}
-            Map<UUID,PlayerState> next=new HashMap<>(committed);
-            batch.forEach((id,change)->{if(change.state==null)next.remove(id);else next.put(id,change.state);});
-            synchronized(pendingLock){committed=Map.copyOf(next);batch.forEach((id,change)->{if(pending.get(id)==change){pending.remove(id);heldRestrictions.remove(id);}});retryAt=0;if(!overflow)problem="";}
-            return true;
-        }catch(SQLException|IOException|RuntimeException e){synchronized(pendingLock){retryAt=now+5_000_000_000L;if(!overflow)problem="save failed ("+e.getClass().getSimpleName()+"); retry pending";}return false;}
-    }}
+                return false;
+            }
+        }
+    }
+
+    private Map<UUID, Change> capture(long now, boolean force) {
+        synchronized (pendingLock) {
+            if (pending.isEmpty() || (!force && retryAt != 0 && now - retryAt < 0)) return Map.of();
+            return new LinkedHashMap<>(pending);
+        }
+    }
+
+    private static void writeBatch(Connection c, Map<UUID, Change> batch) throws SQLException {
+        c.setAutoCommit(false);
+        try(PreparedStatement upsert=c.prepareStatement("INSERT INTO punishments(player_uuid,level,mute_until,last_violation) VALUES (?,?,?,?) ON CONFLICT(player_uuid) DO UPDATE SET level=excluded.level,mute_until=excluded.mute_until,last_violation=excluded.last_violation");
+            PreparedStatement delete=c.prepareStatement("DELETE FROM punishments WHERE player_uuid=?")){
+            for (var entry : batch.entrySet()) {
+                PlayerState state = entry.getValue().state;
+                if (state == null) {
+                    delete.setString(1, entry.getKey().toString());
+                    delete.addBatch();
+                } else {
+                    upsert.setString(1, entry.getKey().toString());
+                    upsert.setInt(2, state.level);
+                    upsert.setLong(3, state.muteUntil);
+                    upsert.setLong(4, state.lastViolation);
+                    upsert.addBatch();
+                }
+            }
+            upsert.executeBatch();
+            delete.executeBatch();
+            c.commit();
+        } catch (SQLException error) {
+            try { c.rollback(); }
+            catch (SQLException rollback) { error.addSuppressed(rollback); }
+            throw error;
+        }
+    }
+
+    private void acknowledge(Map<UUID, Change> batch) {
+        Map<UUID, PlayerState> next = new HashMap<>(committed);
+        batch.forEach((id, change) -> {
+            if (change.state == null) next.remove(id);
+            else next.put(id, change.state);
+        });
+        Map<UUID, PlayerState> snapshot = Map.copyOf(next);
+        synchronized (pendingLock) {
+            committed = snapshot;
+            batch.forEach((id, change) -> {
+                if (pending.get(id) == change) {
+                    pending.remove(id);
+                    heldRestrictions.remove(id);
+                }
+            });
+            retryAt = 0;
+            if (!overflow) problem = "";
+        }
+    }
     void close(){synchronized(pendingLock){closed=true;}}
     private Connection open()throws SQLException,IOException{
         Files.createDirectories(database.getParent());Connection c=DriverManager.getConnection("jdbc:sqlite:"+database);

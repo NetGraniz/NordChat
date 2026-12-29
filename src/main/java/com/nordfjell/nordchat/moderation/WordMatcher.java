@@ -16,6 +16,10 @@ final class WordMatcher {
             }
             if(!word.isEmpty())nodes.get(state).match=true;
         }
+        linkFailures();
+    }
+
+    private void linkFailures() {
         ArrayDeque<Integer> queue=new ArrayDeque<>(nodes.get(0).next.values());
         while(!queue.isEmpty()){
             int parent=queue.removeFirst();
@@ -37,5 +41,5 @@ final class WordMatcher {
         }
         return false;
     }
-    int nodes(){return nodes.size();}
+
 }

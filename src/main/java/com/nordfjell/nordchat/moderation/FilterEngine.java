@@ -18,47 +18,62 @@ final class FilterEngine {
     private final Map<UUID,History> histories=new HashMap<>();
     FilterEngine(PunishmentStore store,FilterSettings settings){this.store=store;this.settings=settings;}
     synchronized void settings(FilterSettings next){settings=next;histories.clear();}
-    synchronized void prune(long now){histories.values().removeIf(history->now-history.lastSeen>settings.spamWindowNanos());}
-    synchronized int histories(){return histories.size();}
+    synchronized void prune(long now) {
+        long window = settings.spamWindowNanos();
+        histories.values().removeIf(history -> now - history.lastSeen > window);
+    }
     synchronized Result inspect(UUID id,boolean bypass,String message,long wall,long monotonic){
         if(!store.available())return Result.block("Moderation storage is unavailable; please try again later.");
         if(bypass)return Result.allow();
-        if(message==null||message.isBlank()||message.length()>MAX_BODY
-                ||message.codePoints().anyMatch(cp->Character.isISOControl(cp)||cp==0x2028||cp==0x2029))
-            return Result.block("Invalid or oversized message.");
-        PunishmentStore.PlayerState state=store.get(id);
-        if(state.muteUntil()>wall)return Result.block(settings.mutedMessage().replace("{time}",formatDuration(state.muteUntil()-wall)));
-        if(settings.enforceLatin()&&message.codePoints().anyMatch(cp->Character.isLetter(cp)
-                &&Character.UnicodeScript.of(cp)!=Character.UnicodeScript.LATIN))
-            return Result.block(settings.languageMessage());
+        if (invalid(message)) return Result.block("Invalid or oversized message.");
+        long until = store.get(id).muteUntil();
+        if (until > wall) return Result.block(settings.mutedMessage().replace("{time}", formatDuration(until-wall)));
+        if (settings.enforceLatin() && hasNonLatinLetter(message)) return Result.block(settings.languageMessage());
         String normalized=normalize(message);
         if(normalized.length()>MAX_NORMALIZED)return Result.block("Normalized message size limit.");
         if(settings.matcher().matches(normalized))return violation(id,"Blocked word.",wall);
-        if(settings.spamEnabled()){
-            History history=histories.get(id);
-            if(history==null){
-                prune(monotonic);
-                if(histories.size()>=MAX_HISTORIES)return Result.block("Moderation history capacity exceeded; please retry later.");
-                history=new History();histories.put(id,history);
-            }
-            history.lastSeen=monotonic;
-            String key=normalized.isBlank()?message.strip():normalized;
-            Iterator<Map.Entry<String,ArrayDeque<Long>>> entries=history.recent.entrySet().iterator();
-            while(entries.hasNext()){
-                var timestamps=entries.next().getValue();
-                while(!timestamps.isEmpty()&&monotonic-timestamps.peekFirst()>settings.spamWindowNanos())timestamps.removeFirst();
-                if(timestamps.isEmpty())entries.remove();
-            }
-            ArrayDeque<Long> timestamps=history.recent.get(key);
-            if(timestamps==null){
-                // Do not evict live keys: rotating many unique messages must not erase repeats.
-                if(history.recent.size()>=MAX_DISTINCT)return Result.block("Moderation message history capacity exceeded; please retry later.");
-                timestamps=new ArrayDeque<>();history.recent.put(key,timestamps);
-            }
-            if(timestamps.size()>=settings.identicalLimit()){histories.remove(id);return violation(id,"Repeated message.",wall);}
-            timestamps.addLast(monotonic);
-        }
+        if (settings.spamEnabled()) return checkSpam(id, message, normalized, wall, monotonic);
         return Result.allow();
+    }
+
+    private static boolean invalid(String message) {
+        return message == null || message.isBlank() || message.length() > MAX_BODY
+                || message.codePoints().anyMatch(cp -> Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029);
+    }
+
+    private static boolean hasNonLatinLetter(String message) {
+        return message.codePoints().anyMatch(cp -> Character.isLetter(cp)
+                && Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN);
+    }
+
+    private Result checkSpam(UUID id, String message, String normalized, long wall, long monotonic) {
+        History history=histories.get(id);
+        if(history==null){
+            prune(monotonic);
+            if(histories.size()>=MAX_HISTORIES)return Result.block("Moderation history capacity exceeded; please retry later.");
+            history=new History();histories.put(id,history);
+        }
+        history.lastSeen=monotonic;
+        String key=normalized.isBlank()?message.strip():normalized;
+        expireMessages(history, monotonic, settings.spamWindowNanos());
+        ArrayDeque<Long> timestamps=history.recent.get(key);
+        if(timestamps==null){
+            // Do not evict live keys: rotating many unique messages must not erase repeats.
+            if(history.recent.size()>=MAX_DISTINCT)return Result.block("Moderation message history capacity exceeded; please retry later.");
+            timestamps=new ArrayDeque<>();history.recent.put(key,timestamps);
+        }
+        if(timestamps.size()>=settings.identicalLimit()){histories.remove(id);return violation(id,"Repeated message.",wall);}
+        timestamps.addLast(monotonic);
+        return Result.allow();
+    }
+
+    private static void expireMessages(History history, long monotonic, long window) {
+        Iterator<Map.Entry<String,ArrayDeque<Long>>> entries=history.recent.entrySet().iterator();
+        while(entries.hasNext()){
+            var timestamps=entries.next().getValue();
+            while(!timestamps.isEmpty()&&monotonic-timestamps.peekFirst()>window)timestamps.removeFirst();
+            if(timestamps.isEmpty())entries.remove();
+        }
     }
     private Result violation(UUID id,String reason,long now){
         var previous=store.get(id);int level=previous.level();

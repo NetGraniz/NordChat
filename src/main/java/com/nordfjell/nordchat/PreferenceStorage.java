@@ -92,14 +92,37 @@ final class PreferenceStorage implements AutoCloseable {
                 captured=Map.copyOf(dirty); captured.keySet().forEach(id->{capturedNames.put(id,names.get(id)); capturedPlayers.put(id,players.getOrDefault(id,defaults()));});
             }
             try {
-                connection.setAutoCommit(false); for (UUID id : captured.keySet()) writePlayer(id,capturedNames.get(id),capturedPlayers.get(id)); connection.commit();
-                synchronized (stateLock) { captured.forEach((id,version)->dirty.computeIfPresent(id,(ignored,current)->current.equals(version)?null:current)); retryAt=0; if(!overflow) problem=""; }
+                connection.setAutoCommit(false);
+                for (UUID id : captured.keySet()) writePlayer(id, capturedNames.get(id), capturedPlayers.get(id));
+                connection.commit();
+                connection.setAutoCommit(true);
+                synchronized (stateLock) {
+                    captured.forEach((id, version) -> dirty.remove(id, version));
+                    retryAt = 0;
+                    if (!overflow) problem = "";
+                }
                 return true;
             } catch (SQLException e) {
-                try { connection.rollback(); } catch (SQLException ignored) { }
-                synchronized (stateLock) { retryAt=now+5_000_000_000L; if(!overflow) problem="database write failed; retry pending"; }
+                String failure = recoverTransaction(e);
+                synchronized (stateLock) {
+                    retryAt = now + 5_000_000_000L;
+                    if (!overflow) problem = failure + "; retry pending";
+                }
                 return false;
-            } finally { try { connection.setAutoCommit(true); } catch (SQLException ignored) { } }
+            }
+        }
+    }
+
+    private String recoverTransaction(SQLException failure) {
+        try {
+            if (!connection.getAutoCommit()) {
+                connection.rollback();
+                connection.setAutoCommit(true);
+            }
+            return "database write failed";
+        } catch (SQLException cleanup) {
+            return "database write failed (" + failure.getClass().getSimpleName()
+                    + "); transaction cleanup failed (" + cleanup.getClass().getSimpleName() + ")";
         }
     }
 

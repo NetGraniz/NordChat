@@ -52,23 +52,7 @@ public final class ModerationFeature implements Listener {
         catch(IOException e){plugin.getLogger().severe("Invalid/unreadable punishment database; moderation fails closed. Repair offline/restart. "+e.getClass().getSimpleName());}
         try{settings=FilterSettings.load(directory);}
         catch(IOException e){plugin.getLogger().severe("Invalid moderation configuration; chat/PM blocked until valid reload. "+e.getClass().getSimpleName());}
-        if(punishmentStore!=null){
-            if(settings!=null)engine=new FilterEngine(punishmentStore,settings);
-            writer=Executors.newSingleThreadScheduledExecutor(task->{
-                Thread thread=new Thread(task,"NordChat-moderation-storage");thread.setDaemon(true);return thread;
-            });
-            writer.scheduleWithFixedDelay(new Runnable(){long nextCleanup;public void run(){
-                long wall=System.currentTimeMillis();FilterSettings current=settings;
-                if(current!=null&&wall>=nextCleanup){punishmentStore.pruneExpired(wall,current.resetMillis());nextCleanup=wall+60_000L;}
-                punishmentStore.flush(System.nanoTime(),false);
-                String problem=punishmentStore.problem();
-                if(!problem.equals(reportedProblem)){
-                    if(problem.isEmpty())plugin.getLogger().info("Moderation storage recovered.");
-                    else plugin.getLogger().severe("Moderation storage: "+problem);
-                    reportedProblem=problem;
-                }
-            }},100,100,TimeUnit.MILLISECONDS);
-        }
+        if (punishmentStore != null) startWriter();
         for(Player player:Bukkit.getOnlinePlayers())sessions.put(player.getUniqueId(),player);
         plugin.getServer().getPluginManager().registerEvents(this,plugin);
         pump=Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin,ignored -> tick(),1,1);
@@ -88,7 +72,32 @@ public final class ModerationFeature implements Listener {
         }
         sessions.clear();noticeAt.clear();
     }
-    private void tick(){
+    private void startWriter() {
+        if(settings!=null)engine=new FilterEngine(punishmentStore,settings);
+        writer=Executors.newSingleThreadScheduledExecutor(task->{
+            Thread thread=new Thread(task,"NordChat-moderation-storage");thread.setDaemon(true);return thread;
+        });
+        writer.scheduleWithFixedDelay(new Runnable(){long nextCleanup;public void run(){
+            long wall=System.currentTimeMillis();FilterSettings current=settings;
+            if(current!=null&&wall>=nextCleanup){punishmentStore.pruneExpired(wall,current.resetMillis());nextCleanup=wall+60_000L;}
+            punishmentStore.flush(System.nanoTime(),false);
+            String problem=punishmentStore.problem();
+            if(!problem.equals(reportedProblem)){
+                if(problem.isEmpty())plugin.getLogger().info("Moderation storage recovered.");
+                else plugin.getLogger().severe("Moderation storage: "+problem);
+                reportedProblem=problem;
+            }
+        }},100,100,TimeUnit.MILLISECONDS);
+    }
+
+    private void tick() {
+        publishReload();
+        long now = System.nanoTime();
+        dispatchChat(now);
+        if (++ticks % 20 == 0 && engine != null) engine.prune(now);
+    }
+
+    private void publishReload() {
         ReloadResult reload=reloadResults.poll();
         if(reload!=null){
             if(reload.settings()!=null){
@@ -100,7 +109,9 @@ public final class ModerationFeature implements Listener {
             }else plugin.getLogger().severe("Moderation reload rejected; previous settings retained. "+reload.error());
             reloadPending.set(false);
         }
-        long now=System.nanoTime();
+    }
+
+    private void dispatchChat(long now) {
         chatBridge.drainAsync(CHAT_BUDGET,now,ticket -> {
             Player player=ticket.payload.player();
             Runnable retired=()->{ticket.cancel();ticket.release();};
@@ -112,7 +123,7 @@ public final class ModerationFeature implements Listener {
                 finally{ticket.release();}
             },retired,1L))retired.run();
         });
-        if(++ticks%20==0&&engine!=null)engine.prune(now);
+
     }
     @EventHandler public void onJoin(PlayerJoinEvent event){
         sessions.put(event.getPlayer().getUniqueId(),event.getPlayer());
@@ -200,30 +211,37 @@ public final class ModerationFeature implements Listener {
         if(!canUse(sender,action)){
             sender.sendMessage(Component.text("You do not have permission.",NamedTextColor.RED));return true;
         }
-        if(args.length==1&&action.equals("health")){
-            sender.sendMessage(Component.text("NordChat moderation: "+(engine!=null&&punishmentStore.available()?"ready":"blocked")
-                    +", chat pending="+chatBridge.size()+", writes pending="+(punishmentStore==null?-1:punishmentStore.pendingCount())
-                    +", problem="+(punishmentStore==null?"initialization failure":punishmentStore.problem())));return true;
-        }
+        if (args.length == 1 && action.equals("health")) return health(sender);
         if(args.length==1&&action.equals("reload")){
             requestReload(sender);return true;
         }
-        if(args.length==2&&Set.of("status","unmute","reset").contains(action)){
-            if(punishmentStore==null){sender.sendMessage(Component.text("Moderation storage unavailable; repair offline/restart."));return true;}
-            UUID id=knownTarget(args[1]);
-            if(id==null){sender.sendMessage(Component.text("Player has not joined this server before.",NamedTextColor.RED));return true;}
-            if(action.equals("status")){
-                var state=punishmentStore.get(id);long remaining=state.muteUntil()>System.currentTimeMillis()?state.muteUntil()-System.currentTimeMillis():0;
-                sender.sendMessage(Component.text(args[1]+": level "+state.level()+", mute remaining "+(remaining==0?"none":FilterEngine.formatDuration(remaining))
-                        +". Pending writes="+punishmentStore.pendingCount()));return true;
-            }
-            if(!punishmentStore.available()){sender.sendMessage(Component.text("Storage unhealthy; change rejected."));return true;}
-            boolean accepted=action.equals("reset")?punishmentStore.reset(id)
-                    :punishmentStore.put(id,punishmentStore.desired(id).withoutMute());
-            sender.sendMessage(Component.text(accepted?"Change queued; existing mute remains until persisted. Verify with status."
-                    :"Persistence capacity exceeded; change rejected.",accepted?NamedTextColor.YELLOW:NamedTextColor.RED));return true;
-        }
+        if (args.length == 2 && Set.of("status","unmute","reset").contains(action))
+            return moderate(sender, action, args[1]);
         sender.sendMessage(Component.text("Usage: /nordchat moderation <health|reload|status|unmute|reset> [player]"));return true;
+    }
+
+    private boolean health(CommandSender sender) {
+        sender.sendMessage(Component.text("NordChat moderation: "+(engine!=null&&punishmentStore.available()?"ready":"blocked")
+                +", chat pending="+chatBridge.size()+", writes pending="+(punishmentStore==null?-1:punishmentStore.pendingCount())
+                +", problem="+(punishmentStore==null?"initialization failure":punishmentStore.problem())));return true;
+    }
+
+    private boolean moderate(CommandSender sender, String action, String name) {
+        if(punishmentStore==null){sender.sendMessage(Component.text("Moderation storage unavailable; repair offline/restart."));return true;}
+        UUID id=knownTarget(name);
+        if(id==null){sender.sendMessage(Component.text("Player has not joined this server before.",NamedTextColor.RED));return true;}
+        if (action.equals("status")) return status(sender, id, name);
+        if(!punishmentStore.available()){sender.sendMessage(Component.text("Storage unhealthy; change rejected."));return true;}
+        boolean accepted=action.equals("reset")?punishmentStore.reset(id)
+                :punishmentStore.put(id,punishmentStore.desired(id).withoutMute());
+        sender.sendMessage(Component.text(accepted?"Change queued; existing mute remains until persisted. Verify with status."
+                :"Persistence capacity exceeded; change rejected.",accepted?NamedTextColor.YELLOW:NamedTextColor.RED));return true;
+    }
+
+    private boolean status(CommandSender sender, UUID id, String name) {
+        var state=punishmentStore.get(id);long remaining=state.muteUntil()>System.currentTimeMillis()?state.muteUntil()-System.currentTimeMillis():0;
+        sender.sendMessage(Component.text(name+": level "+state.level()+", mute remaining "+(remaining==0?"none":FilterEngine.formatDuration(remaining))
+                +". Pending writes="+punishmentStore.pendingCount()));return true;
     }
 }
 

@@ -184,21 +184,25 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         for (ChatSession session : sessions.values()) {
             Player viewer = session.player();
             viewer.getScheduler().execute(this,() -> {
-            if (!viewer.isOnline() || sessions.get(viewer.getUniqueId()) != session) return;
-            PlayerPreferences preferences = dataStore.getLoaded(viewer.getUniqueId());
-            if (preferences == null) {
-                viewer.sendMessage(deathMessage);
-                return;
-            }
-            boolean visible = preferences.arePersistentDeathMessagesVisible()
-                    && !sessionDeathMessagesHidden.contains(viewer.getUniqueId())
-                    && !preferences.ignoredDeathMessages().contains(deadPlayerId);
-            if (visible) {
-                viewer.sendMessage(deathMessage);
-            }
+                sendDeath(session, viewer, deadPlayerId, deathMessage);
             },null,1L);
         }
         Bukkit.getConsoleSender().sendMessage(deathMessage);
+    }
+
+    private void sendDeath(ChatSession session, Player viewer, UUID deadPlayerId, Component deathMessage) {
+    if (!viewer.isOnline() || sessions.get(viewer.getUniqueId()) != session) return;
+    PlayerPreferences preferences = dataStore.getLoaded(viewer.getUniqueId());
+    if (preferences == null) {
+        viewer.sendMessage(deathMessage);
+        return;
+    }
+    boolean visible = preferences.arePersistentDeathMessagesVisible()
+            && !sessionDeathMessagesHidden.contains(viewer.getUniqueId())
+            && !preferences.ignoredDeathMessages().contains(deadPlayerId);
+    if (visible) {
+        viewer.sendMessage(deathMessage);
+    }
     }
 
     @Override
@@ -292,7 +296,13 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         UUID senderId = sender instanceof Player player ? player.getUniqueId() : null;
         String senderName = sender instanceof Player player ? player.getName() : "Console";
         Runnable disconnected = () -> feedback(sender,error("That player is no longer online."));
-        if (!target.getScheduler().execute(this,() -> {
+        if (!target.getScheduler().execute(this,
+                () -> deliverPrivateMessage(sender, senderId, senderName, target, message, disconnected),
+                disconnected, 1L)) disconnected.run();
+    }
+
+    private void deliverPrivateMessage(CommandSender sender, UUID senderId, String senderName,
+                                       Player target, String message, Runnable disconnected) {
         ChatSession current = sessions.get(target.getUniqueId());
         if (!target.isOnline() || current == null || current.player() != target
                 || (sender instanceof Player player && !currentSession(player))) { disconnected.run(); return; }
@@ -306,17 +316,10 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             return;
         }
 
-        if (senderId != null && privateMessageCooldownMillis > 0L) {
-            synchronized (lastPrivateMessageAt) {
-            long now = System.nanoTime();
-            Long previous = lastPrivateMessageAt.get(senderId);
-            if (previous != null && now - previous < privateMessageCooldownMillis * 1_000_000L) {
-                long remaining = Math.max(1L, (privateMessageCooldownMillis * 1_000_000L - (now - previous)) / 1_000_000L);
-                feedback(sender,error("Please wait " + remaining + " ms before messaging again."));
-                return;
-            }
-            lastPrivateMessageAt.put(senderId, now);
-            }
+        long remaining = reserveMessage(senderId);
+        if (remaining > 0) {
+            feedback(sender, error("Please wait " + remaining + " ms before messaging again."));
+            return;
         }
 
         Component incoming = Component.text("[", NamedTextColor.DARK_GRAY)
@@ -335,7 +338,19 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             lastIncoming.put(target.getUniqueId(), senderId);
             lastOutgoing.put(senderId, target.getUniqueId());
         }
-        },disconnected,1L)) disconnected.run();
+    }
+
+    private long reserveMessage(UUID senderId) {
+        long cooldown = privateMessageCooldownMillis * 1_000_000L;
+        if (senderId == null || cooldown == 0) return 0;
+        long[] remaining = {0};
+        lastPrivateMessageAt.compute(senderId, (id, previous) -> {
+            long now = System.nanoTime();
+            if (previous == null || now - previous >= cooldown) return now;
+            remaining[0] = Math.max(1L, (cooldown - (now - previous)) / 1_000_000L);
+            return previous;
+        });
+        return remaining[0];
     }
     private boolean currentSession(Player player) {
         ChatSession session=sessions.get(player.getUniqueId());
@@ -371,54 +386,19 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         dataStore.rememberName(target.id(), target.name());
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
 
-        boolean nowIgnored;
         long now = System.currentTimeMillis();
         preferences.temporaryIgnores().entrySet().removeIf(entry ->
                 entry.getValue() != Long.MAX_VALUE && entry.getValue() <= now);
-        switch (type) {
-            case TEMPORARY -> {
-                if (preferences.hardIgnores().contains(target.id())) {
-                    sender.sendMessage(error("That player is already permanently ignored."));
-                    return true;
-                }
-                if (preferences.temporaryIgnores().remove(target.id()) != null) {
-                    nowIgnored = false;
-                } else {
-                    long expiry = temporaryIgnoreMillis == 0L
-                            ? Long.MAX_VALUE
-                            : System.currentTimeMillis() + temporaryIgnoreMillis;
-                    if (preferences.temporaryIgnores().size() >= PreferenceStorage.MAX_IGNORES) {
-                        sender.sendMessage(error("Ignore list limit reached.")); return true;
-                    }
-                    preferences.temporaryIgnores().put(target.id(), expiry);
-                    nowIgnored = true;
-                }
-            }
-            case PERMANENT -> {
-                if (preferences.hardIgnores().remove(target.id())) {
-                    nowIgnored = false;
-                } else {
-                    if (preferences.hardIgnores().size() >= PreferenceStorage.MAX_IGNORES) {
-                        sender.sendMessage(error("Ignore list limit reached.")); return true;
-                    }
-                    preferences.hardIgnores().add(target.id());
-                    preferences.temporaryIgnores().remove(target.id());
-                    nowIgnored = true;
-                }
-            }
-            case DEATH_MESSAGES -> {
-                if (preferences.ignoredDeathMessages().remove(target.id())) {
-                    nowIgnored = false;
-                } else {
-                    if (preferences.ignoredDeathMessages().size() >= PreferenceStorage.MAX_IGNORES) {
-                        sender.sendMessage(error("Ignore list limit reached.")); return true;
-                    }
-                    preferences.ignoredDeathMessages().add(target.id());
-                    nowIgnored = true;
-                }
-            }
-            default -> throw new IllegalStateException("Unexpected ignore type");
+        if (type == IgnoreType.TEMPORARY && preferences.hardIgnores().contains(target.id())) {
+            sender.sendMessage(error("That player is already permanently ignored."));
+            return true;
         }
+        IgnoreChange change = toggleIgnore(preferences, type, target.id());
+        if (change == IgnoreChange.FULL) {
+            sender.sendMessage(error("Ignore list limit reached."));
+            return true;
+        }
+        boolean nowIgnored = change == IgnoreChange.ADDED;
         if (!dataStore.save(player.getUniqueId())) {
             sender.sendMessage(error("Preference persistence capacity exceeded; change is not confirmed saved."));
             return true;
@@ -428,6 +408,28 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         String subject = type == IgnoreType.DEATH_MESSAGES ? "death messages from " + name : name;
         sender.sendMessage(success(subject + (nowIgnored ? " ignored." : " unignored.") + " Save queued."));
         return true;
+    }
+
+    private enum IgnoreChange { ADDED, REMOVED, FULL }
+
+    private IgnoreChange toggleIgnore(PlayerPreferences preferences, IgnoreType type, UUID id) {
+        if (type == IgnoreType.TEMPORARY) return toggleTemporary(preferences, id);
+        Set<UUID> entries = type == IgnoreType.PERMANENT
+                ? preferences.hardIgnores() : preferences.ignoredDeathMessages();
+        if (entries.remove(id)) return IgnoreChange.REMOVED;
+        if (entries.size() >= PreferenceStorage.MAX_IGNORES) return IgnoreChange.FULL;
+        entries.add(id);
+        if (type == IgnoreType.PERMANENT) preferences.temporaryIgnores().remove(id);
+        return IgnoreChange.ADDED;
+    }
+
+    private IgnoreChange toggleTemporary(PlayerPreferences preferences, UUID id) {
+        var temporary = preferences.temporaryIgnores();
+        if (temporary.remove(id) != null) return IgnoreChange.REMOVED;
+        if (temporary.size() >= PreferenceStorage.MAX_IGNORES) return IgnoreChange.FULL;
+        temporary.put(id, temporaryIgnoreMillis == 0L ? Long.MAX_VALUE
+                : System.currentTimeMillis() + temporaryIgnoreMillis);
+        return IgnoreChange.ADDED;
     }
 
     private boolean handleIgnoreList(CommandSender sender) {
@@ -602,35 +604,39 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                                  @NotNull String alias, @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
-        if (name.equals("nordchat")) {
-            if (args.length == 1) {
-                if (sender.hasPermission("nordchat.admin")) {
-                    return prefixMatches(args[0], List.of("reload", "moderation"));
-                }
-                boolean moderator = MODERATION_TARGET_COMMANDS.stream().anyMatch(action -> ModerationFeature.canUse(sender, action));
-                List<String> options = moderator ? List.of("moderation") : List.of();
-                return prefixMatches(args[0], options);
-            }
-            if (args.length == 2 && args[0].equalsIgnoreCase("moderation")) {
-                List<String> options = List.of("health", "reload", "status", "unmute", "reset").stream()
-                        .filter(action -> ModerationFeature.canUse(sender, action))
-                        .toList();
-                return prefixMatches(args[1], options);
-            }
-            return List.of();
-        }
+        if (name.equals("nordchat")) return managementSuggestions(sender, args);
         boolean moderationCommand = MODERATION_TARGET_COMMANDS.contains(name);
         if (moderationCommand ? !ModerationFeature.canUse(sender, name) : !sender.hasPermission("nordchat." + name)) {
             return List.of();
         }
-        if ((moderationCommand || PLAYER_TARGET_COMMANDS.contains(name)) && args.length == 1) {
-            List<String> names = new ArrayList<>();
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if ((moderationCommand || !player.equals(sender)) && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
-                    names.add(player.getName());
-                }
+        if (args.length != 1 || (!moderationCommand && !PLAYER_TARGET_COMMANDS.contains(name))) return List.of();
+        return playerSuggestions(sender, args[0], moderationCommand);
+    }
+
+    private List<String> playerSuggestions(CommandSender sender, String prefix, boolean moderationCommand) {
+        List<String> names = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if ((moderationCommand || !player.equals(sender)) && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
+                names.add(player.getName());
             }
-            return prefixMatches(args[0], names);
+        }
+        return prefixMatches(prefix, names);
+    }
+
+    private List<String> managementSuggestions(CommandSender sender, String[] args) {
+        if (args.length == 1) {
+            if (sender.hasPermission("nordchat.admin")) {
+                return prefixMatches(args[0], List.of("reload", "moderation"));
+            }
+            boolean moderator = MODERATION_TARGET_COMMANDS.stream().anyMatch(action -> ModerationFeature.canUse(sender, action));
+            List<String> options = moderator ? List.of("moderation") : List.of();
+            return prefixMatches(args[0], options);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("moderation")) {
+            List<String> options = List.of("health", "reload", "status", "unmute", "reset").stream()
+                    .filter(action -> ModerationFeature.canUse(sender, action))
+                    .toList();
+            return prefixMatches(args[1], options);
         }
         return List.of();
     }

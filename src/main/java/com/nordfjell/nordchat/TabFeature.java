@@ -91,13 +91,17 @@ final class TabFeature implements Listener {
     private void update(Player viewer) {
         TabSettings current = settings;
         double tps = Math.min(20.0D, Bukkit.getTPS()[0]);
-        Component header = mini.deserialize(current.header());
+        Component header = current.header();
         Component footer = mini.deserialize(current.footer(),
                 Placeholder.unparsed("tps", String.format(Locale.ROOT, "%.1f", tps)),
                 Placeholder.unparsed("online", Integer.toString(Bukkit.getOnlinePlayers().size())),
                 Placeholder.unparsed("ping", Integer.toString(Math.max(0, viewer.getPing()))));
         viewer.sendPlayerListHeaderAndFooter(header, footer);
-        if (current.plainPlayerNames()) { viewer.playerListName(Component.text(viewer.getName())); ownedNames.add(viewer.getUniqueId()); }
+        if (current.plainPlayerNames()) {
+            Component plain = Component.text(viewer.getName());
+            if (!plain.equals(viewer.playerListName())) viewer.playerListName(plain);
+            ownedNames.add(viewer.getUniqueId());
+        }
         else if (ownedNames.remove(viewer.getUniqueId())) viewer.playerListName(null);
     }
 
