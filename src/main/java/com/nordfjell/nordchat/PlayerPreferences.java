@@ -67,8 +67,13 @@ final class PlayerPreferences {
     }
 
     Snapshot snapshot() {
-        return new Snapshot(chatVisible, privateMessagesVisible, persistentDeathMessagesVisible,
-                Map.copyOf(temporaryIgnores), Set.copyOf(hardIgnores), Set.copyOf(ignoredDeathMessages));
+        return new Snapshot(
+                chatVisible,
+                privateMessagesVisible,
+                persistentDeathMessagesVisible,
+                Map.copyOf(temporaryIgnores),
+                Set.copyOf(hardIgnores),
+                Set.copyOf(ignoredDeathMessages));
     }
 
     static PlayerPreferences from(Snapshot snapshot) {
@@ -82,8 +87,13 @@ final class PlayerPreferences {
         return preferences;
     }
 
-    record Snapshot(boolean chatVisible, boolean privateMessagesVisible, boolean deathMessagesVisible,
-                    Map<UUID, Long> temporaryIgnores, Set<UUID> hardIgnores, Set<UUID> ignoredDeathMessages) {
+    record Snapshot(
+            boolean chatVisible,
+            boolean privateMessagesVisible,
+            boolean deathMessagesVisible,
+            Map<UUID, Long> temporaryIgnores,
+            Set<UUID> hardIgnores,
+            Set<UUID> ignoredDeathMessages) {
         Snapshot {
             temporaryIgnores = Map.copyOf(temporaryIgnores);
             hardIgnores = Set.copyOf(hardIgnores);
@@ -91,4 +101,3 @@ final class PlayerPreferences {
         }
     }
 }
-

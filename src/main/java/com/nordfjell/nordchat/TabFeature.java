@@ -31,7 +31,10 @@ final class TabFeature implements Listener {
     private volatile TabSettings settings;
     private volatile boolean closing;
 
-    TabFeature(JavaPlugin plugin, Path config) { this.plugin = plugin; this.config = config; }
+    TabFeature(JavaPlugin plugin, Path config) {
+        this.plugin = plugin;
+        this.config = config;
+    }
 
     void enable() throws IOException {
         settings = TabSettings.load(config);
@@ -47,27 +50,53 @@ final class TabFeature implements Listener {
 
     void requestReload(CommandSender sender) {
         if (closing || !reloadPending.compareAndSet(false, true)) {
-            sender.sendMessage(Component.text(closing ? "NordChat TAB is stopping." : "TAB reload is already pending."));
+            sender.sendMessage(
+                    Component.text(
+                            closing
+                                    ? "NordChat TAB is stopping."
+                                    : "TAB reload is already pending."));
             return;
         }
-        Bukkit.getAsyncScheduler().runNow(plugin, ignored -> {
-            TabSettings candidate = null; Exception failure = null;
-            try { candidate = TabSettings.load(config); } catch (Exception error) { failure = error; }
-            TabSettings next = candidate; Exception problem = failure;
-            Bukkit.getGlobalRegionScheduler().execute(plugin, () -> {
-                try {
-                    if (closing) return;
-                    if (problem != null) {
-                        plugin.getLogger().warning("TAB reload rejected; previous settings retained: " + problem.getClass().getSimpleName());
-                        feedback(sender, "TAB reload rejected; previous settings retained.");
-                    } else {
-                        settings = next;
-                        restart();
-                        feedback(sender, "NordChat TAB configuration reloaded.");
-                    }
-                } finally { reloadPending.set(false); }
-            });
-        });
+        Bukkit.getAsyncScheduler()
+                .runNow(
+                        plugin,
+                        ignored -> {
+                            TabSettings candidate = null;
+                            Exception failure = null;
+                            try {
+                                candidate = TabSettings.load(config);
+                            } catch (Exception error) {
+                                failure = error;
+                            }
+                            TabSettings next = candidate;
+                            Exception problem = failure;
+                            Bukkit.getGlobalRegionScheduler()
+                                    .execute(
+                                            plugin,
+                                            () -> {
+                                                try {
+                                                    if (closing) return;
+                                                    if (problem != null) {
+                                                        plugin.getLogger()
+                                                                .warning(
+                                                                        "TAB reload rejected; previous settings retained: "
+                                                                                + problem.getClass()
+                                                                                        .getSimpleName());
+                                                        feedback(
+                                                                sender,
+                                                                "TAB reload rejected; previous settings retained.");
+                                                    } else {
+                                                        settings = next;
+                                                        restart();
+                                                        feedback(
+                                                                sender,
+                                                                "NordChat TAB configuration reloaded.");
+                                                    }
+                                                } finally {
+                                                    reloadPending.set(false);
+                                                }
+                                            });
+                        });
         sender.sendMessage(Component.text("NordChat TAB reload queued."));
     }
 
@@ -82,9 +111,17 @@ final class TabFeature implements Listener {
         ScheduledTask previous = tasks.remove(id);
         if (previous != null) previous.cancel();
         TabSettings current = settings;
-        ScheduledTask task = player.getScheduler().runAtFixedRate(plugin, ignored -> update(player), () -> {
-            tasks.remove(id); ownedNames.remove(id);
-        }, 1L, current.intervalTicks());
+        ScheduledTask task =
+                player.getScheduler()
+                        .runAtFixedRate(
+                                plugin,
+                                ignored -> update(player),
+                                () -> {
+                                    tasks.remove(id);
+                                    ownedNames.remove(id);
+                                },
+                                1L,
+                                current.intervalTicks());
         if (task != null) tasks.put(id, task);
     }
 
@@ -92,24 +129,45 @@ final class TabFeature implements Listener {
         TabSettings current = settings;
         double tps = Math.min(20.0D, Bukkit.getTPS()[0]);
         Component header = current.header();
-        Component footer = mini.deserialize(current.footer(),
-                Placeholder.unparsed("tps", String.format(Locale.ROOT, "%.1f", tps)),
-                Placeholder.unparsed("online", Integer.toString(Bukkit.getOnlinePlayers().size())),
-                Placeholder.unparsed("ping", Integer.toString(Math.max(0, viewer.getPing()))));
+        Component footer =
+                mini.deserialize(
+                        current.footer(),
+                        Placeholder.unparsed("tps", String.format(Locale.ROOT, "%.1f", tps)),
+                        Placeholder.unparsed(
+                                "online", Integer.toString(Bukkit.getOnlinePlayers().size())),
+                        Placeholder.unparsed(
+                                "ping", Integer.toString(Math.max(0, viewer.getPing()))));
         viewer.sendPlayerListHeaderAndFooter(header, footer);
         if (current.plainPlayerNames()) {
             Component plain = Component.text(viewer.getName());
             if (!plain.equals(viewer.playerListName())) viewer.playerListName(plain);
             ownedNames.add(viewer.getUniqueId());
-        }
-        else if (ownedNames.remove(viewer.getUniqueId())) viewer.playerListName(null);
+        } else if (ownedNames.remove(viewer.getUniqueId())) viewer.playerListName(null);
     }
 
-    @EventHandler public void join(PlayerJoinEvent event) { Bukkit.getGlobalRegionScheduler().execute(plugin, () -> start(event.getPlayer())); }
-    @EventHandler public void quit(PlayerQuitEvent event) { UUID id=event.getPlayer().getUniqueId(); ScheduledTask task=tasks.remove(id); if(task!=null)task.cancel(); ownedNames.remove(id); }
+    @EventHandler
+    public void join(PlayerJoinEvent event) {
+        Bukkit.getGlobalRegionScheduler().execute(plugin, () -> start(event.getPlayer()));
+    }
+
+    @EventHandler
+    public void quit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        ScheduledTask task = tasks.remove(id);
+        if (task != null) task.cancel();
+        ownedNames.remove(id);
+    }
 
     private void feedback(CommandSender sender, String message) {
-        if (sender instanceof Player player) player.getScheduler().execute(plugin, () -> { if(player.isOnline())player.sendMessage(Component.text(message)); }, null, 1L);
+        if (sender instanceof Player player)
+            player.getScheduler()
+                    .execute(
+                            plugin,
+                            () -> {
+                                if (player.isOnline()) player.sendMessage(Component.text(message));
+                            },
+                            null,
+                            1L);
         else sender.sendMessage(Component.text(message));
     }
 }

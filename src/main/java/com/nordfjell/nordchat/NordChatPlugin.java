@@ -36,18 +36,22 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public final class NordChatPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
-    private static final Set<String> PLAYER_TARGET_COMMANDS = Set.of(
-            "msg", "ignore", "ignorehard", "ignoredeathmsgs"
-    );
-    private static final Set<String> MODERATION_TARGET_COMMANDS = Set.of("unmute", "reset", "status");
+public final class NordChatPlugin extends JavaPlugin
+        implements Listener, CommandExecutor, TabCompleter {
+    private static final Set<String> PLAYER_TARGET_COMMANDS =
+            Set.of("msg", "ignore", "ignorehard", "ignoredeathmsgs");
+    private static final Set<String> MODERATION_TARGET_COMMANDS =
+            Set.of("unmute", "reset", "status");
 
     private PlayerDataStore dataStore;
     private DeathMessagesFeature deaths;
     private ModerationFeature moderation;
     private TabFeature tab;
+
     private record ChatSession(Player player, String name) {}
+
     private record KnownPlayer(UUID id, String name) {}
+
     private final Map<UUID, ChatSession> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> lastIncoming = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> lastOutgoing = new ConcurrentHashMap<>();
@@ -64,10 +68,16 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         prepareComponentFiles();
         reloadPluginConfiguration();
         dataStore = new PlayerDataStore(this);
-        deaths=new DeathMessagesFeature(getDataFolder().toPath().resolve("deaths.yml").toFile());deaths.load();
-        moderation=new ModerationFeature(this);moderation.enable();
-        tab=new TabFeature(this,getDataFolder().toPath().resolve("tab.yml"));
-        try{tab.enable();}catch(IOException error){throw new IllegalStateException("Could not initialize integrated TAB",error);}
+        deaths = new DeathMessagesFeature(getDataFolder().toPath().resolve("deaths.yml").toFile());
+        deaths.load();
+        moderation = new ModerationFeature(this);
+        moderation.enable();
+        tab = new TabFeature(this, getDataFolder().toPath().resolve("tab.yml"));
+        try {
+            tab.enable();
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not initialize integrated TAB", error);
+        }
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             sessions.put(player.getUniqueId(), new ChatSession(player, player.getName()));
@@ -75,28 +85,41 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
 
         getServer().getPluginManager().registerEvents(this, this);
-        getServer().getPluginManager().registerEvents(deaths,this);
-        getServer().getPluginManager().registerEvents(tab,this);
+        getServer().getPluginManager().registerEvents(deaths, this);
+        getServer().getPluginManager().registerEvents(tab, this);
         registerCommands();
         getLogger().info("NordChat enabled without packet or protocol dependencies.");
     }
 
     @Override
     public void onDisable() {
-        if(moderation!=null)moderation.disable();
-        if(deaths!=null)deaths.close();
-        if(tab!=null)tab.disable();
+        if (moderation != null) moderation.disable();
+        if (deaths != null) deaths.close();
+        if (tab != null) tab.disable();
         if (dataStore != null) {
             dataStore.saveAll();
         }
     }
 
     private void registerCommands() {
-        for (String name : List.of(
-                "msg", "reply", "last", "ignore", "ignorehard", "ignorelist",
-                "ignoredeathmsgs", "togglechat", "toggleprivatemsgs",
-                "toggledeathmsgs", "toggledeathmsgshard", "kill", "nordchat", "unmute", "reset", "status"
-        )) {
+        for (String name :
+                List.of(
+                        "msg",
+                        "reply",
+                        "last",
+                        "ignore",
+                        "ignorehard",
+                        "ignorelist",
+                        "ignoredeathmsgs",
+                        "togglechat",
+                        "toggleprivatemsgs",
+                        "toggledeathmsgs",
+                        "toggledeathmsgshard",
+                        "kill",
+                        "nordchat",
+                        "unmute",
+                        "reset",
+                        "status")) {
             PluginCommand command = getCommand(name);
             if (command == null) {
                 throw new IllegalStateException("Command missing from plugin.yml: " + name);
@@ -106,19 +129,25 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
     }
 
-    private void prepareComponentFiles(){
-        try{
+    private void prepareComponentFiles() {
+        try {
             Files.createDirectories(getDataFolder().toPath());
-            for(String resource:List.of("deaths.yml","filter.yml","banwords.yml","tab.yml"))if(!Files.exists(getDataFolder().toPath().resolve(resource)))saveResource(resource,false);
-        }catch(IOException e){throw new IllegalStateException("Could not prepare integrated NordChat data",e);}
+            for (String resource : List.of("deaths.yml", "filter.yml", "banwords.yml", "tab.yml"))
+                if (!Files.exists(getDataFolder().toPath().resolve(resource)))
+                    saveResource(resource, false);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not prepare integrated NordChat data", e);
+        }
     }
 
     private void reloadPluginConfiguration() {
         reloadConfig();
         int days = Math.max(0, getConfig().getInt("temporary-ignore-days", 7));
         temporaryIgnoreMillis = days == 0 ? 0L : Duration.ofDays(days).toMillis();
-        privateMessageCooldownMillis = Math.min(60_000L, Math.max(0L,
-                getConfig().getLong("private-message-cooldown-millis", 500L)));
+        privateMessageCooldownMillis =
+                Math.min(
+                        60_000L,
+                        Math.max(0L, getConfig().getLong("private-message-cooldown-millis", 500L)));
         clickableChatNames = getConfig().getBoolean("clickable-chat-names", true);
     }
 
@@ -153,26 +182,47 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             return;
         }
         long now = System.currentTimeMillis();
-        event.viewers().removeIf(audience -> {
-            if (!(audience instanceof Player viewer) || viewer.getUniqueId().equals(senderId)) return false;
-            PlayerPreferences preferences = dataStore.getLoaded(viewer.getUniqueId());
-            return preferences == null || !preferences.isChatVisible() || preferences.isIgnoring(senderId, now);
-        });
+        event.viewers()
+                .removeIf(
+                        audience -> {
+                            if (!(audience instanceof Player viewer)
+                                    || viewer.getUniqueId().equals(senderId)) return false;
+                            PlayerPreferences preferences =
+                                    dataStore.getLoaded(viewer.getUniqueId());
+                            return preferences == null
+                                    || !preferences.isChatVisible()
+                                    || preferences.isIgnoring(senderId, now);
+                        });
         boolean clickable = clickableChatNames;
         // Paper owns delivery/acknowledgments. Later filters can still change/cancel the event.
         // Use the supplied display component; never query mutable display state asynchronously.
-        event.renderer(ChatRenderer.viewerUnaware((source, displayName, message) -> {
-            if (clickable) {
-                displayName = displayName.clickEvent(ClickEvent.suggestCommand("/msg " + session.name() + " "))
-                        .hoverEvent(HoverEvent.showText(Component.text("Message " + session.name(), NamedTextColor.GRAY)));
-            }
-            return displayName.append(Component.text(": ", NamedTextColor.DARK_GRAY)).append(message);
-        }));
+        event.renderer(
+                ChatRenderer.viewerUnaware(
+                        (source, displayName, message) -> {
+                            if (clickable) {
+                                displayName =
+                                        displayName
+                                                .clickEvent(
+                                                        ClickEvent.suggestCommand(
+                                                                "/msg " + session.name() + " "))
+                                                .hoverEvent(
+                                                        HoverEvent.showText(
+                                                                Component.text(
+                                                                        "Message " + session.name(),
+                                                                        NamedTextColor.GRAY)));
+                            }
+                            return displayName
+                                    .append(Component.text(": ", NamedTextColor.DARK_GRAY))
+                                    .append(message);
+                        }));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
-        if (!dataStore.available()) { event.deathMessage(null); return; }
+        if (!dataStore.available()) {
+            event.deathMessage(null);
+            return;
+        }
         Component deathMessage = event.deathMessage();
         if (deathMessage == null || !event.getShowDeathMessages()) {
             return;
@@ -183,42 +233,53 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
 
         for (ChatSession session : sessions.values()) {
             Player viewer = session.player();
-            viewer.getScheduler().execute(this,() -> {
-                sendDeath(session, viewer, deadPlayerId, deathMessage);
-            },null,1L);
+            viewer.getScheduler()
+                    .execute(
+                            this,
+                            () -> {
+                                sendDeath(session, viewer, deadPlayerId, deathMessage);
+                            },
+                            null,
+                            1L);
         }
         Bukkit.getConsoleSender().sendMessage(deathMessage);
     }
 
-    private void sendDeath(ChatSession session, Player viewer, UUID deadPlayerId, Component deathMessage) {
-    if (!viewer.isOnline() || sessions.get(viewer.getUniqueId()) != session) return;
-    PlayerPreferences preferences = dataStore.getLoaded(viewer.getUniqueId());
-    if (preferences == null) {
-        viewer.sendMessage(deathMessage);
-        return;
-    }
-    boolean visible = preferences.arePersistentDeathMessagesVisible()
-            && !sessionDeathMessagesHidden.contains(viewer.getUniqueId())
-            && !preferences.ignoredDeathMessages().contains(deadPlayerId);
-    if (visible) {
-        viewer.sendMessage(deathMessage);
-    }
+    private void sendDeath(
+            ChatSession session, Player viewer, UUID deadPlayerId, Component deathMessage) {
+        if (!viewer.isOnline() || sessions.get(viewer.getUniqueId()) != session) return;
+        PlayerPreferences preferences = dataStore.getLoaded(viewer.getUniqueId());
+        if (preferences == null) {
+            viewer.sendMessage(deathMessage);
+            return;
+        }
+        boolean visible =
+                preferences.arePersistentDeathMessagesVisible()
+                        && !sessionDeathMessagesHidden.contains(viewer.getUniqueId())
+                        && !preferences.ignoredDeathMessages().contains(deadPlayerId);
+        if (visible) {
+            viewer.sendMessage(deathMessage);
+        }
     }
 
     @Override
-    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
-                             @NotNull String label, @NotNull String[] args) {
+    public boolean onCommand(
+            @NotNull CommandSender sender,
+            @NotNull Command command,
+            @NotNull String label,
+            @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
         if (MODERATION_TARGET_COMMANDS.contains(name)) {
             if (args.length != 1) return false;
-            return moderation.command(sender, new String[]{name, args[0]});
+            return moderation.command(sender, new String[] {name, args[0]});
         }
         if (!name.equals("nordchat") && !sender.hasPermission("nordchat." + name)) {
             sender.sendMessage(error("You do not have permission to use this command."));
             return true;
         }
         if (!name.equals("nordchat") && !dataStore.canChange()) {
-            sender.sendMessage(error("Chat preference storage is unavailable; please try again later."));
+            sender.sendMessage(
+                    error("Chat preference storage is unavailable; please try again later."));
             return true;
         }
         return switch (name) {
@@ -265,9 +326,11 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
         UUID targetId = (incoming ? lastIncoming : lastOutgoing).get(player.getUniqueId());
         if (targetId == null) {
-            sender.sendMessage(error(incoming
-                    ? "Nobody has messaged you yet."
-                    : "You have not messaged anyone yet."));
+            sender.sendMessage(
+                    error(
+                            incoming
+                                    ? "Nobody has messaged you yet."
+                                    : "You have not messaged anyone yet."));
             return true;
         }
         Player target = Bukkit.getPlayer(targetId);
@@ -280,7 +343,10 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     }
 
     private void sendPrivateMessage(CommandSender sender, Player target, String message) {
-        if (message.length() > 2048 || message.codePoints().anyMatch(cp -> Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029)) {
+        if (message.length() > 2048
+                || message.codePoints()
+                        .anyMatch(
+                                cp -> Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029)) {
             sender.sendMessage(error("Message is too long or contains control characters."));
             return;
         }
@@ -295,24 +361,46 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
 
         UUID senderId = sender instanceof Player player ? player.getUniqueId() : null;
         String senderName = sender instanceof Player player ? player.getName() : "Console";
-        Runnable disconnected = () -> feedback(sender,error("That player is no longer online."));
-        if (!target.getScheduler().execute(this,
-                () -> deliverPrivateMessage(sender, senderId, senderName, target, message, disconnected),
-                disconnected, 1L)) disconnected.run();
+        Runnable disconnected = () -> feedback(sender, error("That player is no longer online."));
+        if (!target.getScheduler()
+                .execute(
+                        this,
+                        () ->
+                                deliverPrivateMessage(
+                                        sender,
+                                        senderId,
+                                        senderName,
+                                        target,
+                                        message,
+                                        disconnected),
+                        disconnected,
+                        1L)) disconnected.run();
     }
 
-    private void deliverPrivateMessage(CommandSender sender, UUID senderId, String senderName,
-                                       Player target, String message, Runnable disconnected) {
+    private void deliverPrivateMessage(
+            CommandSender sender,
+            UUID senderId,
+            String senderName,
+            Player target,
+            String message,
+            Runnable disconnected) {
         ChatSession current = sessions.get(target.getUniqueId());
-        if (!target.isOnline() || current == null || current.player() != target
-                || (sender instanceof Player player && !currentSession(player))) { disconnected.run(); return; }
-        PlayerPreferences targetPreferences = dataStore.load(target.getUniqueId(), target.getName());
-        if (!targetPreferences.arePrivateMessagesVisible()) {
-            feedback(sender,error("That player has private messages disabled."));
+        if (!target.isOnline()
+                || current == null
+                || current.player() != target
+                || (sender instanceof Player player && !currentSession(player))) {
+            disconnected.run();
             return;
         }
-        if (senderId != null && targetPreferences.isIgnoring(senderId, System.currentTimeMillis())) {
-            feedback(sender,error("That player is not accepting messages from you."));
+        PlayerPreferences targetPreferences =
+                dataStore.load(target.getUniqueId(), target.getName());
+        if (!targetPreferences.arePrivateMessagesVisible()) {
+            feedback(sender, error("That player has private messages disabled."));
+            return;
+        }
+        if (senderId != null
+                && targetPreferences.isIgnoring(senderId, System.currentTimeMillis())) {
+            feedback(sender, error("That player is not accepting messages from you."));
             return;
         }
 
@@ -322,18 +410,23 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             return;
         }
 
-        Component incoming = Component.text("[", NamedTextColor.DARK_GRAY)
-                .append(Component.text(senderName, NamedTextColor.AQUA)
-                        .clickEvent(ClickEvent.suggestCommand("/msg " + senderName + " ")))
-                .append(Component.text(" -> you] ", NamedTextColor.DARK_GRAY))
-                .append(Component.text(message, NamedTextColor.WHITE));
-        Component outgoing = Component.text("[you -> ", NamedTextColor.DARK_GRAY)
-                .append(Component.text(target.getName(), NamedTextColor.AQUA))
-                .append(Component.text("] ", NamedTextColor.DARK_GRAY))
-                .append(Component.text(message, NamedTextColor.WHITE));
+        Component incoming =
+                Component.text("[", NamedTextColor.DARK_GRAY)
+                        .append(
+                                Component.text(senderName, NamedTextColor.AQUA)
+                                        .clickEvent(
+                                                ClickEvent.suggestCommand(
+                                                        "/msg " + senderName + " ")))
+                        .append(Component.text(" -> you] ", NamedTextColor.DARK_GRAY))
+                        .append(Component.text(message, NamedTextColor.WHITE));
+        Component outgoing =
+                Component.text("[you -> ", NamedTextColor.DARK_GRAY)
+                        .append(Component.text(target.getName(), NamedTextColor.AQUA))
+                        .append(Component.text("] ", NamedTextColor.DARK_GRAY))
+                        .append(Component.text(message, NamedTextColor.WHITE));
 
         target.sendMessage(incoming);
-        feedback(sender,outgoing);
+        feedback(sender, outgoing);
         if (senderId != null) {
             lastIncoming.put(target.getUniqueId(), senderId);
             lastOutgoing.put(senderId, target.getUniqueId());
@@ -344,24 +437,36 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         long cooldown = privateMessageCooldownMillis * 1_000_000L;
         if (senderId == null || cooldown == 0) return 0;
         long[] remaining = {0};
-        lastPrivateMessageAt.compute(senderId, (id, previous) -> {
-            long now = System.nanoTime();
-            if (previous == null || now - previous >= cooldown) return now;
-            remaining[0] = Math.max(1L, (cooldown - (now - previous)) / 1_000_000L);
-            return previous;
-        });
+        lastPrivateMessageAt.compute(
+                senderId,
+                (id, previous) -> {
+                    long now = System.nanoTime();
+                    if (previous == null || now - previous >= cooldown) return now;
+                    remaining[0] = Math.max(1L, (cooldown - (now - previous)) / 1_000_000L);
+                    return previous;
+                });
         return remaining[0];
     }
+
     private boolean currentSession(Player player) {
-        ChatSession session=sessions.get(player.getUniqueId());
-        return session!=null && session.player()==player;
+        ChatSession session = sessions.get(player.getUniqueId());
+        return session != null && session.player() == player;
     }
-    private void feedback(CommandSender sender,Component message) {
+
+    private void feedback(CommandSender sender, Component message) {
         if (!isEnabled()) return;
-        if (sender instanceof Player player) player.getScheduler().execute(this,() -> {
-            if (currentSession(player) && player.isOnline()) player.sendMessage(message);
-        },null,1L);
-        else getServer().getGlobalRegionScheduler().execute(this,() -> sender.sendMessage(message));
+        if (sender instanceof Player player)
+            player.getScheduler()
+                    .execute(
+                            this,
+                            () -> {
+                                if (currentSession(player) && player.isOnline())
+                                    player.sendMessage(message);
+                            },
+                            null,
+                            1L);
+        else
+            getServer().getGlobalRegionScheduler().execute(this, () -> sender.sendMessage(message));
     }
 
     private boolean handleIgnore(CommandSender sender, String[] args, IgnoreType type) {
@@ -387,8 +492,10 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
 
         long now = System.currentTimeMillis();
-        preferences.temporaryIgnores().entrySet().removeIf(entry ->
-                entry.getValue() != Long.MAX_VALUE && entry.getValue() <= now);
+        preferences
+                .temporaryIgnores()
+                .entrySet()
+                .removeIf(entry -> entry.getValue() != Long.MAX_VALUE && entry.getValue() <= now);
         if (type == IgnoreType.TEMPORARY && preferences.hardIgnores().contains(target.id())) {
             sender.sendMessage(error("That player is already permanently ignored."));
             return true;
@@ -400,22 +507,31 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
         boolean nowIgnored = change == IgnoreChange.ADDED;
         if (!dataStore.save(player.getUniqueId())) {
-            sender.sendMessage(error("Preference persistence capacity exceeded; change is not confirmed saved."));
+            sender.sendMessage(
+                    error(
+                            "Preference persistence capacity exceeded; change is not confirmed saved."));
             return true;
         }
 
         String name = target.name() != null ? target.name() : target.id().toString();
         String subject = type == IgnoreType.DEATH_MESSAGES ? "death messages from " + name : name;
-        sender.sendMessage(success(subject + (nowIgnored ? " ignored." : " unignored.") + " Save queued."));
+        sender.sendMessage(
+                success(subject + (nowIgnored ? " ignored." : " unignored.") + " Save queued."));
         return true;
     }
 
-    private enum IgnoreChange { ADDED, REMOVED, FULL }
+    private enum IgnoreChange {
+        ADDED,
+        REMOVED,
+        FULL
+    }
 
     private IgnoreChange toggleIgnore(PlayerPreferences preferences, IgnoreType type, UUID id) {
         if (type == IgnoreType.TEMPORARY) return toggleTemporary(preferences, id);
-        Set<UUID> entries = type == IgnoreType.PERMANENT
-                ? preferences.hardIgnores() : preferences.ignoredDeathMessages();
+        Set<UUID> entries =
+                type == IgnoreType.PERMANENT
+                        ? preferences.hardIgnores()
+                        : preferences.ignoredDeathMessages();
         if (entries.remove(id)) return IgnoreChange.REMOVED;
         if (entries.size() >= PreferenceStorage.MAX_IGNORES) return IgnoreChange.FULL;
         entries.add(id);
@@ -427,8 +543,11 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         var temporary = preferences.temporaryIgnores();
         if (temporary.remove(id) != null) return IgnoreChange.REMOVED;
         if (temporary.size() >= PreferenceStorage.MAX_IGNORES) return IgnoreChange.FULL;
-        temporary.put(id, temporaryIgnoreMillis == 0L ? Long.MAX_VALUE
-                : System.currentTimeMillis() + temporaryIgnoreMillis);
+        temporary.put(
+                id,
+                temporaryIgnoreMillis == 0L
+                        ? Long.MAX_VALUE
+                        : System.currentTimeMillis() + temporaryIgnoreMillis);
         return IgnoreChange.ADDED;
     }
 
@@ -439,19 +558,27 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
         long now = System.currentTimeMillis();
-        boolean pruned = preferences.temporaryIgnores().entrySet().removeIf(entry ->
-                entry.getValue() != Long.MAX_VALUE && entry.getValue() <= now);
+        boolean pruned =
+                preferences
+                        .temporaryIgnores()
+                        .entrySet()
+                        .removeIf(
+                                entry ->
+                                        entry.getValue() != Long.MAX_VALUE
+                                                && entry.getValue() <= now);
         if (pruned && !dataStore.save(player.getUniqueId()))
             sender.sendMessage(error("Expired-list cleanup could not be queued for persistence."));
 
         sender.sendMessage(Component.text("Ignore list", NamedTextColor.GOLD));
         sendIgnoreSection(player, "Temporary", preferences.temporaryIgnores().keySet(), "/ignore ");
         sendIgnoreSection(player, "Permanent", preferences.hardIgnores(), "/ignorehard ");
-        sendIgnoreSection(player, "Death messages", preferences.ignoredDeathMessages(), "/ignoredeathmsgs ");
+        sendIgnoreSection(
+                player, "Death messages", preferences.ignoredDeathMessages(), "/ignoredeathmsgs ");
         return true;
     }
 
-    private void sendIgnoreSection(Player player, String title, Set<UUID> values, String removeCommand) {
+    private void sendIgnoreSection(
+            Player player, String title, Set<UUID> values, String removeCommand) {
         if (values.isEmpty()) {
             player.sendMessage(Component.text(title + ": none", NamedTextColor.GRAY));
             return;
@@ -459,12 +586,20 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         player.sendMessage(Component.text(title + ":", NamedTextColor.YELLOW));
         int shown = 0;
         for (UUID targetId : values) {
-            if (shown++ >= 100) { player.sendMessage(error("Only the first 100 entries are shown; remove others by name/UUID.")); break; }
+            if (shown++ >= 100) {
+                player.sendMessage(
+                        error("Only the first 100 entries are shown; remove others by name/UUID."));
+                break;
+            }
             String name = dataStore.knownName(targetId);
             String commandTarget = name.equals(targetId.toString()) ? targetId.toString() : name;
-            Component remove = Component.text(" [remove]", NamedTextColor.RED)
-                    .clickEvent(ClickEvent.runCommand(removeCommand + commandTarget))
-                    .hoverEvent(HoverEvent.showText(Component.text("Click to remove", NamedTextColor.GRAY)));
+            Component remove =
+                    Component.text(" [remove]", NamedTextColor.RED)
+                            .clickEvent(ClickEvent.runCommand(removeCommand + commandTarget))
+                            .hoverEvent(
+                                    HoverEvent.showText(
+                                            Component.text(
+                                                    "Click to remove", NamedTextColor.GRAY)));
             player.sendMessage(Component.text("- " + name, NamedTextColor.WHITE).append(remove));
         }
     }
@@ -475,7 +610,9 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
         boolean visible = preferences.toggleChatVisible();
         if (!dataStore.save(player.getUniqueId())) {
-            sender.sendMessage(error("Preference persistence capacity exceeded; change is not confirmed saved."));
+            sender.sendMessage(
+                    error(
+                            "Preference persistence capacity exceeded; change is not confirmed saved."));
             return true;
         }
         sender.sendMessage(success("Global chat is now " + onOff(visible) + ". Save queued."));
@@ -488,10 +625,13 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
         boolean visible = preferences.togglePrivateMessagesVisible();
         if (!dataStore.save(player.getUniqueId())) {
-            sender.sendMessage(error("Preference persistence capacity exceeded; change is not confirmed saved."));
+            sender.sendMessage(
+                    error(
+                            "Preference persistence capacity exceeded; change is not confirmed saved."));
             return true;
         }
-        sender.sendMessage(success("Private messages are now " + onOff(visible) + ". Save queued."));
+        sender.sendMessage(
+                success("Private messages are now " + onOff(visible) + ". Save queued."));
         return true;
     }
 
@@ -506,7 +646,8 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             sessionDeathMessagesHidden.add(playerId);
             visible = false;
         }
-        sender.sendMessage(success("Death messages are now " + onOff(visible) + " until disconnect."));
+        sender.sendMessage(
+                success("Death messages are now " + onOff(visible) + " until disconnect."));
         return true;
     }
 
@@ -516,10 +657,13 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         PlayerPreferences preferences = dataStore.load(player.getUniqueId(), player.getName());
         boolean visible = preferences.togglePersistentDeathMessagesVisible();
         if (!dataStore.save(player.getUniqueId())) {
-            sender.sendMessage(error("Preference persistence capacity exceeded; change is not confirmed saved."));
+            sender.sendMessage(
+                    error(
+                            "Preference persistence capacity exceeded; change is not confirmed saved."));
             return true;
         }
-        sender.sendMessage(success("Persistent death messages are now " + onOff(visible) + ". Save queued."));
+        sender.sendMessage(
+                success("Persistent death messages are now " + onOff(visible) + ". Save queued."));
         return true;
     }
 
@@ -544,13 +688,17 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
-            getServer().getGlobalRegionScheduler().execute(this,() -> {
-                reloadPluginConfiguration();
-                deaths.load();
-                if(moderation!=null)moderation.requestReload(sender);
-                if(tab!=null)tab.requestReload(sender);
-                feedback(sender,success("NordChat configuration reloaded."));
-            });
+            getServer()
+                    .getGlobalRegionScheduler()
+                    .execute(
+                            this,
+                            () -> {
+                                reloadPluginConfiguration();
+                                deaths.load();
+                                if (moderation != null) moderation.requestReload(sender);
+                                if (tab != null) tab.requestReload(sender);
+                                feedback(sender, success("NordChat configuration reloaded."));
+                            });
         } else {
             sender.sendMessage(error("Usage: /nordchat <reload|moderation>"));
         }
@@ -571,7 +719,8 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         try {
             UUID id = UUID.fromString(input);
             return id.toString().equalsIgnoreCase(input) && dataStore.known(id)
-                    ? new KnownPlayer(id, dataStore.knownName(id)) : null;
+                    ? new KnownPlayer(id, dataStore.knownName(id))
+                    : null;
         } catch (IllegalArgumentException ignored) {
             if (!PreferenceStorage.validName(input)) return null;
             OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(input);
@@ -601,22 +750,30 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
     }
 
     @Override
-    public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
-                                                 @NotNull String alias, @NotNull String[] args) {
+    public @Nullable List<String> onTabComplete(
+            @NotNull CommandSender sender,
+            @NotNull Command command,
+            @NotNull String alias,
+            @NotNull String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
         if (name.equals("nordchat")) return managementSuggestions(sender, args);
         boolean moderationCommand = MODERATION_TARGET_COMMANDS.contains(name);
-        if (moderationCommand ? !ModerationFeature.canUse(sender, name) : !sender.hasPermission("nordchat." + name)) {
+        if (moderationCommand
+                ? !ModerationFeature.canUse(sender, name)
+                : !sender.hasPermission("nordchat." + name)) {
             return List.of();
         }
-        if (args.length != 1 || (!moderationCommand && !PLAYER_TARGET_COMMANDS.contains(name))) return List.of();
+        if (args.length != 1 || (!moderationCommand && !PLAYER_TARGET_COMMANDS.contains(name)))
+            return List.of();
         return playerSuggestions(sender, args[0], moderationCommand);
     }
 
-    private List<String> playerSuggestions(CommandSender sender, String prefix, boolean moderationCommand) {
+    private List<String> playerSuggestions(
+            CommandSender sender, String prefix, boolean moderationCommand) {
         List<String> names = new ArrayList<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if ((moderationCommand || !player.equals(sender)) && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
+            if ((moderationCommand || !player.equals(sender))
+                    && (!(sender instanceof Player viewer) || viewer.canSee(player))) {
                 names.add(player.getName());
             }
         }
@@ -628,14 +785,17 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
             if (sender.hasPermission("nordchat.admin")) {
                 return prefixMatches(args[0], List.of("reload", "moderation"));
             }
-            boolean moderator = MODERATION_TARGET_COMMANDS.stream().anyMatch(action -> ModerationFeature.canUse(sender, action));
+            boolean moderator =
+                    MODERATION_TARGET_COMMANDS.stream()
+                            .anyMatch(action -> ModerationFeature.canUse(sender, action));
             List<String> options = moderator ? List.of("moderation") : List.of();
             return prefixMatches(args[0], options);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("moderation")) {
-            List<String> options = List.of("health", "reload", "status", "unmute", "reset").stream()
-                    .filter(action -> ModerationFeature.canUse(sender, action))
-                    .toList();
+            List<String> options =
+                    List.of("health", "reload", "status", "unmute", "reset").stream()
+                            .filter(action -> ModerationFeature.canUse(sender, action))
+                            .toList();
             return prefixMatches(args[1], options);
         }
         return List.of();
@@ -661,4 +821,3 @@ public final class NordChatPlugin extends JavaPlugin implements Listener, Comman
         }
     }
 }
-
