@@ -85,7 +85,8 @@ final class FilterEngine {
             UUID id, String message, String normalized, long wall, long monotonic) {
         History history = histories.get(id);
         if (history == null) {
-            prune(monotonic);
+            // The periodic sweep handles expiry. Only scan here when a new entry needs space.
+            if (histories.size() >= MAX_HISTORIES) prune(monotonic);
             if (histories.size() >= MAX_HISTORIES)
                 return Result.block("Moderation history capacity exceeded; please retry later.");
             history = new History();
@@ -146,8 +147,13 @@ final class FilterEngine {
     static String normalize(String value) {
         String decomposed =
                 Normalizer.normalize(value, Normalizer.Form.NFKD).toLowerCase(Locale.ROOT);
-        StringBuilder result = new StringBuilder();
-        decomposed.codePoints().filter(Character::isLetterOrDigit).forEach(result::appendCodePoint);
+        StringBuilder result = new StringBuilder(decomposed.length());
+        int i = 0;
+        while (i < decomposed.length()) {
+            int cp = decomposed.codePointAt(i);
+            if (Character.isLetterOrDigit(cp)) result.appendCodePoint(cp);
+            i += Character.charCount(cp);
+        }
         return result.toString();
     }
 

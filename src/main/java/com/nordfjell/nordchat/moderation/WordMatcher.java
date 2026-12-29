@@ -50,10 +50,14 @@ final class WordMatcher {
 
     boolean matches(String text) {
         int state = 0;
-        for (char ch : text.toCharArray()) {
-            while (state != 0 && !nodes.get(state).next.containsKey(ch))
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            Integer next = nodes.get(state).next.get(ch);
+            while (next == null && state != 0) {
                 state = nodes.get(state).failure;
-            state = nodes.get(state).next.getOrDefault(ch, 0);
+                next = nodes.get(state).next.get(ch);
+            }
+            state = next == null ? 0 : next;
             if (nodes.get(state).match) return true;
         }
         return false;
